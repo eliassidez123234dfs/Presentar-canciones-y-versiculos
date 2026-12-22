@@ -1,0 +1,6 @@
+{
+  "name": "LumenCulto",
+  "description": "Estudio de proyección para video beam con canciones cristianas, versículos bíblicos y adaptador automático de renglones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
