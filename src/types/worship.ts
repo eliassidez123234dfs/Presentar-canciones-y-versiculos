@@ -1,12 +1,24 @@
 export type ItemKind = 'song' | 'verse';
 
-export type LineAdaptMode = '2-lines' | '3-lines' | '4-lines' | 'manual';
+export type LineAdaptMode =
+  | '2-lines'
+  | '3-lines'
+  | '4-lines'
+  | 'by-verse'
+  | 'by-space'
+  | 'manual';
 
-export type ProjectionFontFamily = 'sans' | 'serif' | 'condensed';
+export type ProjectionFontFamily =
+  | 'sans'
+  | 'serif'
+  | 'condensed'
+  | 'montserrat'
+  | 'playfair'
+  | 'dm-sans';
 
 export type ProjectionAlign = 'center' | 'left';
 
-export type VerticalAlign = 'center' | 'bottom';
+export type VerticalAlign = 'top' | 'center' | 'bottom';
 
 export interface ChordToken {
   chord: string;
@@ -39,6 +51,14 @@ export interface ProjectionStyle {
   scrimOpacity: number;
   fontFamily: ProjectionFontFamily;
   fontSizeScale: number;
+  fontWeight?: 400 | 600 | 700;
+  textColor?: string;
+  lineHeight?: number;
+  letterSpacing?: number;
+  autoFit?: boolean;
+  autoOverflowSplit?: boolean;
+  textAreaWidthPct?: number;
+  lockSizeAndWidth?: boolean;
   textAlign: ProjectionAlign;
   verticalAlign: VerticalAlign;
   showChords: boolean;
@@ -69,9 +89,18 @@ export interface WorshipItem {
   updatedAt: number;
 }
 
+export interface VideoMediaItem {
+  id: string;
+  name: string;
+  objectUrl: string;
+  duration?: number;
+  createdAt: number;
+}
+
 export interface AgendaEntry {
   id: string;
   itemId: string;
+  kind?: 'item' | 'video' | 'presentation';
 }
 
 export interface BibleChapter {
@@ -114,9 +143,15 @@ export interface PresentationDeck {
 export interface LiveProjectionPayload {
   slide: Slide | null;
   mediaImageUrl?: string;
+  mediaVideoUrl?: string;
+  videoPlaying?: boolean;
+  videoMuted?: boolean;
+  videoLoop?: boolean;
+  videoSeekTime?: number;
+  videoSeekNonce?: number;
   itemTitle: string;
   itemReference: string;
-  itemKind: ItemKind | 'presentation';
+  itemKind: ItemKind | 'presentation' | 'video';
   style: ProjectionStyle;
   backgroundUrl: string;
   backgroundKind: 'image' | 'solid';

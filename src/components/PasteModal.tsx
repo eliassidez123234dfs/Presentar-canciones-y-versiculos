@@ -135,21 +135,29 @@ export const PasteModal: React.FC<PasteModalProps> = ({
             />
 
             <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-[#9BA6B8]">Renglones por diapositiva</span>
-                <div className="flex items-center gap-1 p-0.5 bg-[#0B0E13] rounded-md border border-[#1F2633]">
-                  {(['2-lines', '3-lines', '4-lines'] as LineAdaptMode[]).map((option) => (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-[#9BA6B8]">Separar por</span>
+                <div className="flex flex-wrap items-center gap-1 p-0.5 bg-[#0B0E13] rounded-md border border-[#1F2633]">
+                  {(
+                    [
+                      ['2-lines', '2 reng.'],
+                      ['3-lines', '3 reng.'],
+                      ['4-lines', '4 reng.'],
+                      ['by-verse', 'Versículo'],
+                      ['by-space', 'Espacio'],
+                    ] as [LineAdaptMode, string][]
+                  ).map(([option, label]) => (
                     <button
                       key={option}
                       type="button"
                       onClick={() => setMode(option)}
-                      className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer tabular-nums ${
+                      className={`px-2 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
                         mode === option
                           ? 'bg-[#D9A441] text-[#111317]'
                           : 'text-[#9BA6B8] hover:text-[#F1F3F6]'
                       }`}
                     >
-                      {option === '2-lines' ? '2' : option === '3-lines' ? '3' : '4'}
+                      {label}
                     </button>
                   ))}
                 </div>
@@ -190,8 +198,14 @@ export const PasteModal: React.FC<PasteModalProps> = ({
               {previewSlides.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-center px-4">
                   <p className="text-xs text-[#748094] leading-relaxed">
-                    Aquí verás cómo se separa automáticamente tu texto en bloques limpios de{' '}
-                    {mode === '2-lines' ? '2' : mode === '3-lines' ? '3' : '4'} renglones.
+                    Aquí verás cómo se separa automáticamente tu texto{' '}
+                    {mode === 'by-verse'
+                      ? 'por versículo.'
+                      : mode === 'by-space'
+                      ? 'por línea en blanco o doble espacio.'
+                      : `en bloques limpios de ${
+                          mode === '2-lines' ? '2' : mode === '3-lines' ? '3' : '4'
+                        } renglones.`}
                   </p>
                 </div>
               ) : (

@@ -1,6 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
+  CloudDownload,
+  Loader2,
   Play,
   Plus,
   Search,
@@ -8,8 +11,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { BibleVersion, LineAdaptMode } from '../types/worship';
+import { BibleBook, BibleChapter, BibleVersion, LineAdaptMode } from '../types/worship';
 import { parseBibleFile } from '../utils/bibleParser';
+import { findBibleSuggestions } from '../utils/bibleSearch';
+import {
+  AvailableSpanishBible,
+  downloadSpanishBible,
+  SPANISH_BIBLE_CATALOG,
+} from '../utils/bibleApi';
 
 interface BiblePanelProps {
   bibles: BibleVersion[];
@@ -19,6 +28,14 @@ interface BiblePanelProps {
   onDeleteBible: (bibleId: string) => Promise<void>;
   onProjectVerse: (reference: string, text: string, versionAbbrev: string, mode: LineAdaptMode) => void;
   onSaveVerseToLibrary: (reference: string, text: string, versionAbbrev: string, addToAgenda: boolean) => void;
+  onLoadPassage: (
+    bible: BibleVersion,
+    book: BibleBook,
+    chapter: BibleChapter,
+    verseStart?: number,
+    verseEnd?: number,
+    mode?: LineAdaptMode
+  ) => void;
   onNotify: (message: string) => void;
 }
 
@@ -30,6 +47,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
   onDeleteBible,
   onProjectVerse,
   onSaveVerseToLibrary,
+  onLoadPassage,
   onNotify,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -43,6 +61,11 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [adaptMode, setAdaptMode] = useState<LineAdaptMode>('2-lines');
   const [importing, setImporting] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [downloadingSlug, setDownloadingSlug] = useState<string | null>(null);
+  const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
+
+  const installedIds = useMemo(() => new Set(bibles.map((b) => b.id)), [bibles]);
 
   const activeBook = useMemo(() => {
     if (!activeBible) return null;
@@ -62,7 +85,12 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
     );
   }, [activeBook, selectedChapterNum]);
 
-  // Fast local full-text search across selected Bible stored in IndexedDB
+  const quickSuggestions = useMemo(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) return [];
+    return findBibleSuggestions(bibles, selectedBibleId, q, 12);
+  }, [bibles, selectedBibleId, searchQuery]);
+
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q || !activeBible) return [];
@@ -102,6 +130,29 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
     }
   };
 
+  const handleDownloadBible = async (meta: AvailableSpanishBible) => {
+    if (downloadingSlug) return;
+    setDownloadingSlug(meta.slug);
+    setDownloadStatus(`Descargando ${meta.shortLabel}...`);
+    try {
+      const parsed = await downloadSpanishBible(meta, (status) => {
+        setDownloadStatus(status);
+      });
+      await onImportBible(parsed);
+      onSelectBibleId(parsed.id);
+      setSelectedBookName(parsed.books[0]?.name ?? '');
+      setSelectedChapterNum(parsed.books[0]?.chapters[0]?.number ?? null);
+      onNotify(`${meta.name} guardada offline (${parsed.totalVerses.toLocaleString('es')} versículos)`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : `No se pudo descargar ${meta.name}`
+      );
+    } finally {
+      setDownloadingSlug(null);
+      setDownloadStatus(null);
+    }
+  };
+
   const chapterVerses = activeChapter
     ? Object.entries(activeChapter.verses).sort((a, b) => Number(a[0]) - Number(b[0]))
     : [];
@@ -117,8 +168,8 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
       />
 
       {/* Header */}
-      <div className="px-5 pt-4 pb-3 border-b border-[#1F2633] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[#1F2633] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
             <BookOpen className="w-4.5 h-4.5 text-[#D9A441] shrink-0" />
             <h2 className="text-base font-semibold font-display text-[#F5F7FA] truncate">
@@ -126,19 +177,29 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
             </h2>
           </div>
 
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#D9A441] text-[#111317] hover:bg-[#E5B454] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            {importing ? 'Importando...' : 'Importar Biblia (.json / .xml)'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCatalogOpen((v) => !v)}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-[#D9A441] text-[#111317] hover:bg-[#E5B454] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <CloudDownload className="w-3.5 h-3.5" />
+              Descargar Biblias
+            </button>
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md bg-[#18202D] border border-[#293347] text-[#E6EBF2] hover:bg-[#222C3E] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {importing ? 'Importando...' : 'Subir JSON / XML'}
+            </button>
+          </div>
         </div>
 
-        {/* Version selector + search */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* Version selector + adapt toggle */}
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={activeBible?.id ?? ''}
             onChange={(e) => {
@@ -147,11 +208,11 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
               setSelectedChapterNum(null);
             }}
             aria-label="Versión de la Biblia"
-            className="px-3 py-1.5 text-xs rounded-md bg-[#141923] border border-[#232B3A] text-[#F1F3F6] focus:outline-none focus:border-[#D9A441]"
+            className="flex-1 sm:flex-none max-w-full px-3 py-2 text-xs rounded-md bg-[#141923] border border-[#232B3A] text-[#F1F3F6] focus:outline-none focus:border-[#D9A441]"
           >
             {bibles.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.name} ({b.totalVerses})
+                {b.name} ({b.totalVerses.toLocaleString('es')})
               </option>
             ))}
           </select>
@@ -160,34 +221,54 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
             <button
               type="button"
               onClick={() => onDeleteBible(activeBible.id)}
-              className="p-1.5 rounded-md bg-[#18202D] border border-[#263144] text-[#9BA6B8] hover:text-[#F07178] hover:border-[#5B2A32] transition-colors cursor-pointer"
-              title="Eliminar versión importada"
+              className="p-2 rounded-md bg-[#18202D] border border-[#263144] text-[#9BA6B8] hover:text-[#F07178] hover:border-[#5B2A32] transition-colors cursor-pointer"
+              title="Eliminar versión descargada"
               aria-label="Eliminar versión"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
 
-          <div className="flex items-center gap-0.5 p-0.5 bg-[#0B0E13] rounded-md border border-[#1F2633] ml-auto">
-            {(['2-lines', '3-lines'] as LineAdaptMode[]).map((mode) => (
+          <div className="flex flex-wrap items-center gap-0.5 p-0.5 bg-[#0B0E13] rounded-md border border-[#1F2633] sm:ml-auto">
+            {(
+              [
+                ['2-lines', '2 renglones'],
+                ['3-lines', '3 renglones'],
+                ['by-verse', 'Por versículo'],
+                ['by-space', 'Por espacio'],
+              ] as [LineAdaptMode, string][]
+            ).map(([mode, label]) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => setAdaptMode(mode)}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1.5 text-[11px] font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
                   adaptMode === mode
                     ? 'bg-[#1D2432] text-[#F5F7FA]'
                     : 'text-[#8B96A8] hover:text-[#DCE2EC]'
                 }`}
               >
-                {mode === '2-lines' ? '2 renglones' : '3 renglones'}
+                {label}
               </button>
             ))}
           </div>
+
+          {activeBible && activeBook && activeChapter && (
+            <button
+              type="button"
+              onClick={() =>
+                onLoadPassage(activeBible, activeBook, activeChapter, undefined, undefined, adaptMode)
+              }
+              className="px-3 py-1.5 text-xs font-semibold rounded-md bg-[#1D2432] border border-[#344056] text-[#F5C463] hover:bg-[#263044] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="Abrir todo el capítulo en el Editor y Diapositivas"
+            >
+              Abrir capítulo en Editor
+            </button>
+          )}
         </div>
 
-        {/* Fast Book / Chapter / Text Search */}
-        <div className="grid grid-cols-1 sm:grid-cols-[180px_110px_minmax(0,1fr)] gap-2">
+        {/* Book / Chapter / Search */}
+        <div className="grid grid-cols-1 sm:grid-cols-[170px_108px_minmax(0,1fr)] gap-2">
           <select
             value={activeBook?.name ?? ''}
             onChange={(e) => {
@@ -197,7 +278,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
               setSearchQuery('');
             }}
             aria-label="Libro"
-            className="px-3 py-1.5 text-xs rounded-md bg-[#141923] border border-[#232B3A] text-[#F1F3F6] focus:outline-none focus:border-[#D9A441]"
+            className="px-3 py-2 text-xs rounded-md bg-[#141923] border border-[#232B3A] text-[#F1F3F6] focus:outline-none focus:border-[#D9A441]"
           >
             {activeBible?.books.map((book) => (
               <option key={book.name} value={book.name}>
@@ -213,7 +294,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
               setSearchQuery('');
             }}
             aria-label="Capítulo"
-            className="px-3 py-1.5 text-xs font-mono tabular-nums rounded-md bg-[#141923] border border-[#232B3A] text-[#F1F3F6] focus:outline-none focus:border-[#D9A441]"
+            className="px-3 py-2 text-xs font-mono tabular-nums rounded-md bg-[#141923] border border-[#232B3A] text-[#F1F3F6] focus:outline-none focus:border-[#D9A441]"
           >
             {activeBook?.chapters.map((ch) => (
               <option key={ch.number} value={ch.number}>
@@ -228,8 +309,27 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar palabra o cita (ej. pastor, Juan 3:16)..."
-              className="w-full pl-8 pr-7 py-1.5 text-xs rounded-md bg-[#0B0E13] border border-[#232B3A] text-[#F1F3F6] placeholder-[#687385] focus:outline-none focus:border-[#D9A441]"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && quickSuggestions.length > 0) {
+                  e.preventDefault();
+                  const first = quickSuggestions[0];
+                  const targetBible = bibles.find((b) => b.id === first.bibleId);
+                  const targetChapter = first.chapter ?? first.book.chapters[0];
+                  if (targetBible && targetChapter) {
+                    onSelectBibleId(targetBible.id);
+                    onLoadPassage(
+                      targetBible,
+                      first.book,
+                      targetChapter,
+                      first.verseStart,
+                      first.verseEnd,
+                      adaptMode
+                    );
+                  }
+                }
+              }}
+              placeholder="Ej: jua 3:16, sal 23, fil o palabra..."
+              className="w-full pl-8 pr-7 py-2 text-xs rounded-md bg-[#0B0E13] border border-[#232B3A] text-[#F1F3F6] placeholder-[#687385] focus:outline-none focus:border-[#D9A441]"
             />
             {searchQuery && (
               <button
@@ -238,18 +338,159 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6F7A8C] hover:text-[#D5DCE6] cursor-pointer"
                 aria-label="Limpiar búsqueda"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
         </div>
+
+        {/* Fast 3-4 letter disambiguated suggestions across all installed Bibles */}
+        {quickSuggestions.length > 0 && (
+          <div className="pt-1 flex flex-wrap gap-1.5">
+            {quickSuggestions.map((sug, idx) => (
+              <button
+                key={`${sug.bibleId}-${sug.label}-${idx}`}
+                type="button"
+                onClick={() => {
+                  const targetBible = bibles.find((b) => b.id === sug.bibleId);
+                  const targetChapter = sug.chapter ?? sug.book.chapters[0];
+                  if (targetBible && targetChapter) {
+                    onSelectBibleId(targetBible.id);
+                    setSelectedBookName(sug.book.name);
+                    setSelectedChapterNum(targetChapter.number);
+                    setSearchQuery('');
+                    onLoadPassage(
+                      targetBible,
+                      sug.book,
+                      targetChapter,
+                      sug.verseStart,
+                      sug.verseEnd,
+                      adaptMode
+                    );
+                  }
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#141A24] border border-[#263144] hover:border-[#D9A441] text-[11px] text-[#E6EBF2] transition-colors cursor-pointer"
+                title={sug.previewText}
+              >
+                <span className="font-medium">{sug.label}</span>
+                <span className="font-mono text-[10px] text-[#E8B85B]">{sug.bibleAbbrev}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
+      {/* Downloadable Spanish Bible Catalog (free public API -> IndexedDB offline cache) */}
+      {catalogOpen && (
+        <div className="border-b border-[#1F2633] bg-[#10151E] px-4 sm:px-5 py-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-semibold text-[#F4F6F9]">
+                Catálogo gratuito de Biblias en español (caché offline en IndexedDB)
+              </h3>
+              <p className="text-[11px] text-[#8D98AA] mt-0.5">
+                Fuente pública Bolls Life API (sin clave). Se descargan una sola vez (~7 MB) y quedan disponibles sin internet ni costos de Firebase.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCatalogOpen(false)}
+              className="p-1.5 rounded text-[#8D98AA] hover:text-[#F1F3F6] cursor-pointer shrink-0"
+              aria-label="Cerrar catálogo"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {downloadStatus && (
+            <div className="flex items-center gap-2 text-xs text-[#F5C463]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>{downloadStatus}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+            {SPANISH_BIBLE_CATALOG.map((item) => {
+              const isInstalled = installedIds.has(`api-${item.slug.toLowerCase()}`);
+              const isDownloading = downloadingSlug === item.slug;
+
+              return (
+                <div
+                  key={item.slug}
+                  className="p-3 rounded-lg bg-[#141A24] border border-[#232C3D] flex flex-col justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#F4F6F9] truncate">
+                        {item.name}
+                      </span>
+                      <span className="text-[10px] font-mono text-[#D9A441] shrink-0">
+                        {item.shortLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#8D98AA] mt-1 leading-snug">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  {isInstalled ? (
+                    <div className="flex items-center justify-between text-[11px] text-[#6EE7B7]">
+                      <span className="flex items-center gap-1 font-medium">
+                        <Check className="w-3.5 h-3.5" />
+                        Guardada offline
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectBibleId(`api-${item.slug.toLowerCase()}`);
+                          setCatalogOpen(false);
+                        }}
+                        className="text-[#CBD3DF] hover:text-white underline underline-offset-2 cursor-pointer"
+                      >
+                        Usar
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingSlug)}
+                      onClick={() => handleDownloadBible(item)}
+                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-[#1F2736] border border-[#313D54] text-[#F1F3F6] hover:bg-[#D9A441] hover:text-[#111317] hover:border-[#D9A441] disabled:opacity-45 transition-colors cursor-pointer"
+                    >
+                      {isDownloading ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Descargando...
+                        </>
+                      ) : (
+                        <>
+                          <CloudDownload className="w-3.5 h-3.5" />
+                          Importar ahora
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Verse list */}
-      <div className="flex-1 overflow-y-auto studio-scroll p-5 space-y-2">
-        {activeBible?.isSample && !searchQuery && (
-          <div className="mb-3 px-4 py-2.5 rounded-lg bg-[#161C27] border border-[#263144] text-xs text-[#AEB8C9] leading-relaxed">
-            Estás viendo una selección de muestra (<strong className="text-[#F1F3F6] font-medium">RVR1909</strong>). Haz clic en <strong className="text-[#D9A441] font-medium">Importar Biblia (.json / .xml)</strong> para guardar tu versión completa de Reina-Valera 1960 u otra traducción directamente en IndexedDB sin conexión a internet.
+      <div className="flex-1 overflow-y-auto studio-scroll p-4 sm:p-5 space-y-2">
+        {activeBible?.isSample && !searchQuery && !catalogOpen && (
+          <div className="mb-3 px-4 py-3 rounded-lg bg-[#161C27] border border-[#263144] flex flex-wrap items-center justify-between gap-3 text-xs text-[#AEB8C9]">
+            <span className="leading-relaxed">
+              Estás viendo la muestra <strong className="text-[#F1F3F6] font-medium">RVR1909</strong>. Descarga gratis <strong className="text-[#F1F3F6] font-medium">Reina-Valera 1960, NTV, LBLA</strong> y más para tenerlas completas sin internet.
+            </span>
+            <button
+              type="button"
+              onClick={() => setCatalogOpen(true)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-md bg-[#D9A441] text-[#111317] hover:bg-[#E5B454] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Ver Biblias gratis
+            </button>
           </div>
         )}
 
@@ -262,7 +503,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
             searchResults.map((res) => (
               <div
                 key={res.reference}
-                className="group p-3.5 rounded-lg bg-[#131822] border border-[#222A3A] hover:border-[#39455E] transition-colors flex items-start justify-between gap-4"
+                className="group p-3.5 rounded-lg bg-[#131822] border border-[#222A3A] hover:border-[#39455E] transition-colors flex items-start justify-between gap-3"
               >
                 <div
                   className="flex-1 min-w-0 cursor-pointer"
@@ -282,7 +523,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
                     onClick={() =>
                       onProjectVerse(res.reference, res.text, activeBible?.abbrev ?? '', adaptMode)
                     }
-                    className="p-2 rounded-md bg-[#D9A441] text-[#111317] hover:bg-[#E5B454] transition-colors cursor-pointer"
+                    className="p-2.5 rounded-md bg-[#D9A441] text-[#111317] hover:bg-[#E5B454] transition-colors cursor-pointer"
                     title="Proyectar en el video beam"
                     aria-label="Proyectar versículo"
                   >
@@ -293,7 +534,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
                     onClick={() =>
                       onSaveVerseToLibrary(res.reference, res.text, activeBible?.abbrev ?? '', true)
                     }
-                    className="p-2 rounded-md bg-[#1B2230] text-[#CBD3DF] hover:bg-[#273144] transition-colors cursor-pointer"
+                    className="p-2.5 rounded-md bg-[#1B2230] text-[#CBD3DF] hover:bg-[#273144] transition-colors cursor-pointer"
                     title="Guardar y agregar a la agenda"
                     aria-label="Agregar a agenda"
                   >
@@ -313,7 +554,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
             return (
               <div
                 key={ref}
-                className="group p-3.5 rounded-lg bg-[#131822] border border-[#222A3A] hover:border-[#39455E] transition-colors flex items-start justify-between gap-4"
+                className="group p-3.5 rounded-lg bg-[#131822] border border-[#222A3A] hover:border-[#39455E] transition-colors flex items-start justify-between gap-3"
               >
                 <div
                   className="flex-1 min-w-0 cursor-pointer flex gap-3"
@@ -332,7 +573,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
                     onClick={() =>
                       onProjectVerse(ref, text, activeBible?.abbrev ?? '', adaptMode)
                     }
-                    className="p-2 rounded-md bg-[#D9A441] text-[#111317] hover:bg-[#E5B454] transition-colors cursor-pointer"
+                    className="p-2.5 rounded-md bg-[#D9A441] text-[#111317] hover:bg-[#E5B454] transition-colors cursor-pointer"
                     title="Proyectar ahora en el video beam"
                     aria-label="Proyectar versículo"
                   >
@@ -343,7 +584,7 @@ export const BiblePanel: React.FC<BiblePanelProps> = ({
                     onClick={() =>
                       onSaveVerseToLibrary(ref, text, activeBible?.abbrev ?? '', true)
                     }
-                    className="p-2 rounded-md bg-[#1B2230] text-[#CBD3DF] hover:bg-[#273144] transition-colors cursor-pointer"
+                    className="p-2.5 rounded-md bg-[#1B2230] text-[#CBD3DF] hover:bg-[#273144] transition-colors cursor-pointer"
                     title="Guardar y agregar a la agenda"
                     aria-label="Agregar a agenda"
                   >

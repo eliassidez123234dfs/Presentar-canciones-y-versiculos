@@ -262,84 +262,100 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
       {/* Tab Body */}
       {activeTab === 'lyrics' && (
         <div className="flex flex-col flex-1 min-h-0">
-          {/* Smart Line Adaptation Toolbar */}
-          <div className="px-5 py-3 bg-[#11161F] border-b border-[#1F2633] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[12px] text-[#8D98AA] whitespace-nowrap">
-                Adaptar a:
-              </span>
-              <div className="flex items-center gap-0.5 p-0.5 bg-[#0B0E13] rounded-md border border-[#1F2633]">
-                {(
-                  [
-                    ['2-lines', '2 renglones'],
-                    ['3-lines', '3 renglones'],
-                    ['4-lines', '4 renglones'],
-                    ['manual', 'Manual'],
-                  ] as [LineAdaptMode, string][]
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => handleAdaptModeChange(mode)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      item.adaptSettings.mode === mode
-                        ? 'bg-[#D9A441] text-[#111317]'
-                        : 'text-[#9BA6B8] hover:text-[#F1F3F6]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Max chars control */}
-              {item.adaptSettings.mode !== 'manual' && (
-                <div className="flex items-center gap-2 text-xs text-[#9BA6B8]">
-                  <span className="whitespace-nowrap">Ancho</span>
-                  <input
-                    type="range"
-                    min={26}
-                    max={52}
-                    value={item.adaptSettings.maxCharsPerLine}
-                    onChange={(e) =>
-                      onUpdateItem({
-                        ...item,
-                        adaptSettings: {
-                          ...item.adaptSettings,
-                          maxCharsPerLine: Number(e.target.value),
-                        },
-                        updatedAt: Date.now(),
-                      })
-                    }
-                    className="w-20 accent-[#D9A441] cursor-pointer"
-                  />
-                  <span className="font-mono tabular-nums text-[#E4E9F1] w-5 text-right">
-                    {item.adaptSettings.maxCharsPerLine}
-                  </span>
+          {/* Grouped Toolbar: Separación · Ajuste · Edición */}
+          <div className="px-4 sm:px-5 py-3 bg-[#11161F] border-b border-[#1F2633] space-y-2.5">
+            {/* Row 1: Separación */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#7E899B] whitespace-nowrap">
+                  Separación
+                </span>
+                <div className="flex flex-wrap items-center gap-0.5 p-0.5 bg-[#0B0E13] rounded-md border border-[#1F2633]">
+                  {(
+                    [
+                      ['2-lines', '2 renglones'],
+                      ['3-lines', '3 renglones'],
+                      ['4-lines', '4 renglones'],
+                      ['by-verse', 'Por versículo'],
+                      ['by-space', 'Por espacio'],
+                      ['manual', 'Manual'],
+                    ] as [LineAdaptMode, string][]
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => handleAdaptModeChange(mode)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        item.adaptSettings.mode === mode
+                          ? 'bg-[#D9A441] text-[#111317]'
+                          : 'text-[#9BA6B8] hover:text-[#F1F3F6]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
-              )}
+                {item.adaptSettings.mode === 'by-space' && (
+                  <span className="text-[11px] text-[#8D98AA]">
+                    Línea en blanco o doble espacio
+                  </span>
+                )}
+                {item.adaptSettings.mode === 'by-verse' && (
+                  <span className="text-[11px] text-[#8D98AA]">
+                    1 versículo por diapositiva
+                  </span>
+                )}
+              </div>
 
-              {/* Chords toggle (#b like VideoPsalm) */}
-              <button
-                type="button"
-                onClick={() => handleStylePatch({ showChords: !effectiveStyle.showChords }, true)}
-                className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  effectiveStyle.showChords
-                    ? 'bg-[#2C2515] border-[#D9A441] text-[#F5C463]'
-                    : 'bg-[#0B0E13] border-[#232B3A] text-[#9BA6B8] hover:text-[#F1F3F6]'
-                }`}
-                title="Mostrar u ocultar acordes sobre la letra en el video beam"
-              >
-                #b Acordes
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {item.adaptSettings.mode !== 'manual' && (
+                  <div className="flex items-center gap-2 text-xs text-[#9BA6B8]">
+                    <span className="whitespace-nowrap">Ancho</span>
+                    <input
+                      type="range"
+                      min={26}
+                      max={52}
+                      value={item.adaptSettings.maxCharsPerLine}
+                      onChange={(e) =>
+                        onUpdateItem({
+                          ...item,
+                          adaptSettings: {
+                            ...item.adaptSettings,
+                            maxCharsPerLine: Number(e.target.value),
+                          },
+                          updatedAt: Date.now(),
+                        })
+                      }
+                      className="w-20 accent-[#D9A441] cursor-pointer"
+                    />
+                    <span className="font-mono tabular-nums text-[#E4E9F1] w-5 text-right">
+                      {item.adaptSettings.maxCharsPerLine}
+                    </span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleStylePatch({ showChords: !effectiveStyle.showChords }, true)}
+                  className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    effectiveStyle.showChords
+                      ? 'bg-[#2C2515] border-[#D9A441] text-[#F5C463]'
+                      : 'bg-[#0B0E13] border-[#232B3A] text-[#9BA6B8] hover:text-[#F1F3F6]'
+                  }`}
+                  title="Mostrar u ocultar acordes sobre la letra en el video beam"
+                >
+                  #b Acordes
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Secondary editing actions + subview switcher */}
-          <div className="px-5 py-2 border-b border-[#1F2633]/70 bg-[#0E1219] flex flex-wrap items-center justify-between gap-2">
+          {/* Row 2: Edición (separated cleanly from Separación) */}
+          <div className="px-4 sm:px-5 py-2.5 border-b border-[#1F2633]/80 bg-[#0E1219] flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#7E899B] mr-1 whitespace-nowrap">
+                Edición
+              </span>
               <button
                 type="button"
                 onClick={handleInsertBreakAtCursor}
@@ -371,7 +387,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
                 <WrapText className="w-3.5 h-3.5" />
                 Re-flujo continuo
               </button>
-              <div className="hidden xl:flex items-center gap-1 ml-1">
+              <div className="hidden xl:flex items-center gap-1 pl-2 ml-1 border-l border-[#1F2633]">
                 {['Verso', 'Coro', 'Puente'].map((sec) => (
                   <button
                     key={sec}
@@ -385,29 +401,32 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-0.5 p-0.5 bg-[#0A0D12] rounded-md border border-[#1F2633]">
-              <button
-                type="button"
-                onClick={() => setLyricsSubView('text')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  lyricsSubView === 'text'
-                    ? 'bg-[#1D2432] text-[#F1F3F6]'
-                    : 'text-[#8B96A8] hover:text-[#DCE2EC]'
-                }`}
-              >
-                Editor
-              </button>
-              <button
-                type="button"
-                onClick={() => setLyricsSubView('visual')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  lyricsSubView === 'visual'
-                    ? 'bg-[#1D2432] text-[#F1F3F6]'
-                    : 'text-[#8B96A8] hover:text-[#DCE2EC]'
-                }`}
-              >
-                Separar visualmente
-              </button>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-[#7E899B] hidden sm:inline">Vista</span>
+              <div className="flex items-center gap-0.5 p-0.5 bg-[#0A0D12] rounded-md border border-[#1F2633]">
+                <button
+                  type="button"
+                  onClick={() => setLyricsSubView('text')}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    lyricsSubView === 'text'
+                      ? 'bg-[#1D2432] text-[#F1F3F6]'
+                      : 'text-[#8B96A8] hover:text-[#DCE2EC]'
+                  }`}
+                >
+                  Texto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLyricsSubView('visual')}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    lyricsSubView === 'visual'
+                      ? 'bg-[#1D2432] text-[#F1F3F6]'
+                      : 'text-[#8B96A8] hover:text-[#DCE2EC]'
+                  }`}
+                >
+                  Visual
+                </button>
+              </div>
             </div>
           </div>
 

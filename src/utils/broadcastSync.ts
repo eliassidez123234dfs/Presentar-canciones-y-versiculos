@@ -18,7 +18,14 @@ export function createSyncChannel(): BroadcastChannel | null {
 export function publishSyncMessage(channel: BroadcastChannel | null, message: SyncMessage) {
   if (message.type === 'STATE_UPDATE') {
     try {
-      localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(message.payload));
+      let storagePayload: LiveProjectionPayload = message.payload;
+      if (storagePayload.mediaImageUrl?.startsWith('blob:')) {
+        storagePayload = { ...storagePayload, mediaImageUrl: undefined };
+      }
+      if (storagePayload.mediaVideoUrl?.startsWith('blob:')) {
+        storagePayload = { ...storagePayload, mediaVideoUrl: undefined, videoPlaying: false };
+      }
+      localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(storagePayload));
     } catch {
       // Ignore storage quota errors
     }

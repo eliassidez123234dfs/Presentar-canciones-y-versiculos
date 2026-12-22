@@ -1,0 +1,202 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global helpers
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // 3. Validation Blueprint: Cancion (canciones/{cancionId})
+    function isValidCancion(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.kind is string
+        && data.kind in ['song', 'verse']
+        && data.number is string
+        && data.number.size() <= 16
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.reference is string
+        && data.reference.size() <= 160
+        && data.author is string
+        && data.author.size() <= 120
+        && data.copyright is string
+        && data.copyright.size() <= 200
+        && data.musicalKey is string
+        && data.musicalKey.size() <= 16
+        && data.rawText is string
+        && data.rawText.size() <= 25000
+        && data.adaptMode is string
+        && data.adaptMode in ['2-lines', '3-lines', '4-lines', 'by-verse', 'by-space', 'manual']
+        && data.maxCharsPerLine is number
+        && data.maxCharsPerLine >= 20
+        && data.maxCharsPerLine <= 64
+        && data.ignoreOriginalBreaks is bool
+        && (!('backgroundId' in data) || (data.backgroundId is string && data.backgroundId.size() <= 64))
+        && (!('fontFamily' in data) || (data.fontFamily is string && data.fontFamily in ['sans', 'serif', 'condensed', 'montserrat', 'playfair', 'dm-sans']))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Validation Blueprint: EstadoProyector (estado_proyector/{ownerId})
+    function isValidEstadoProyector(data) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.slideLabel is string
+        && data.slideLabel.size() <= 32
+        && data.lines is list
+        && data.lines.size() <= 10
+        && (data.lines.size() == 0 || (data.lines[0] is string && data.lines[0].size() <= 400))
+        && data.itemTitle is string
+        && data.itemTitle.size() <= 160
+        && data.itemReference is string
+        && data.itemReference.size() <= 160
+        && data.itemKind is string
+        && data.itemKind in ['song', 'verse', 'presentation']
+        && data.backgroundId is string
+        && data.backgroundId.size() <= 64
+        && data.fontFamily is string
+        && data.fontFamily in ['sans', 'serif', 'condensed', 'montserrat', 'playfair', 'dm-sans']
+        && data.fontSizeScale is number
+        && data.fontSizeScale >= 0.5
+        && data.fontSizeScale <= 2.0
+        && data.textAlign is string
+        && data.textAlign in ['center', 'left']
+        && data.verticalAlign is string
+        && data.verticalAlign in ['top', 'center', 'bottom']
+        && data.showChords is bool
+        && data.showReference is bool
+        && data.blackout is bool
+        && data.clearText is bool
+        && data.showLogo is bool
+        && data.logoText is string
+        && data.logoText.size() <= 80
+        && data.slideIndex is number
+        && data.slideIndex >= 0
+        && data.slideIndex <= 5000
+        && data.totalSlides is number
+        && data.totalSlides >= 0
+        && data.totalSlides <= 5000
+        && data.updatedAt is timestamp;
+    }
+
+    // 5. Colección: canciones (respaldo en la nube por usuario)
+    match /canciones/{cancionId} {
+      allow get: if isVerifiedUser()
+        && isValidId(cancionId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(cancionId)
+        && incoming().keys().hasAll([
+          'ownerId', 'kind', 'number', 'title', 'reference', 'author',
+          'copyright', 'musicalKey', 'rawText', 'adaptMode', 'maxCharsPerLine',
+          'ignoreOriginalBreaks', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'kind', 'number', 'title', 'reference', 'author',
+          'copyright', 'musicalKey', 'rawText', 'adaptMode', 'maxCharsPerLine',
+          'ignoreOriginalBreaks', 'backgroundId', 'fontFamily', 'createdAt', 'updatedAt'
+        ])
+        && isValidCancion(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(cancionId)
+        && existing().ownerId == request.auth.uid
+        && isValidCancion(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'kind', 'number', 'title', 'reference', 'author', 'copyright',
+          'musicalKey', 'rawText', 'adaptMode', 'maxCharsPerLine',
+          'ignoreOriginalBreaks', 'backgroundId', 'fontFamily', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(cancionId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. Colección: estado_proyector (sincronización remota ligera celular -> PC)
+    match /estado_proyector/{ownerId} {
+      allow get: if isVerifiedUser()
+        && isValidId(ownerId)
+        && ownerId == request.auth.uid;
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(ownerId)
+        && ownerId == request.auth.uid
+        && incoming().keys().hasAll([
+          'ownerId', 'slideLabel', 'lines', 'itemTitle', 'itemReference',
+          'itemKind', 'backgroundId', 'fontFamily', 'fontSizeScale',
+          'textAlign', 'verticalAlign', 'showChords', 'showReference',
+          'blackout', 'clearText', 'showLogo', 'logoText',
+          'slideIndex', 'totalSlides', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'slideLabel', 'lines', 'itemTitle', 'itemReference',
+          'itemKind', 'backgroundId', 'fontFamily', 'fontSizeScale',
+          'textAlign', 'verticalAlign', 'showChords', 'showReference',
+          'blackout', 'clearText', 'showLogo', 'logoText',
+          'slideIndex', 'totalSlides', 'updatedAt'
+        ])
+        && isValidEstadoProyector(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(ownerId)
+        && ownerId == request.auth.uid
+        && existing().ownerId == request.auth.uid
+        && isValidEstadoProyector(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slideLabel', 'lines', 'itemTitle', 'itemReference',
+          'itemKind', 'backgroundId', 'fontFamily', 'fontSizeScale',
+          'textAlign', 'verticalAlign', 'showChords', 'showReference',
+          'blackout', 'clearText', 'showLogo', 'logoText',
+          'slideIndex', 'totalSlides', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(ownerId)
+        && ownerId == request.auth.uid;
+    }
+  }
+}

@@ -337,15 +337,115 @@ function splitLongSentencesForSingleBlock(text: string): string[] {
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
+function splitIntoVerseBlocks(rawText: string): { label: string; text: string }[] {
+  const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (!normalized) return [];
+
+  // Prefer line-based numbered verses ("1 En el principio...", "16 Porque de tal manera...")
+  const rawLines = normalized
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^-{3,}$/.test(l));
+
+  const numberedLineCount = rawLines.filter((l) => /^\d{1,3}(?:[:.\s-]+)\S/.test(l)).length;
+  if (numberedLineCount >= 1) {
+    const blocks: { label: string; text: string }[] = [];
+    for (const line of rawLines) {
+      // Check if a single line contains multiple inline numbered verses
+      const inlineParts = line.split(/(?=(?:^|\s)\d{1,3}\s+[A-ZÁÉÍÓÚÑ¡¿"«])/g).map((p) => p.trim()).filter(Boolean);
+      const partsToUse = inlineParts.length > 1 ? inlineParts : [line];
+
+      for (const part of partsToUse) {
+        const match = part.match(/^(\d{1,3})(?:[:.\s-]+)(.+)$/);
+        if (match) {
+          blocks.push({ label: `v.${match[1]}`, text: `${match[1]} ${match[2].trim()}` });
+        } else if (blocks.length > 0) {
+          blocks[blocks.length - 1].text += ` ${part}`;
+        } else {
+          blocks.push({ label: `v.${blocks.length + 1}`, text: part });
+        }
+      }
+    }
+    return blocks;
+  }
+
+  // Fallback for unnumbered text: split on blank lines, ---, or sentence boundaries
+  const byBlank = normalized
+    .split(/(?:\n\s*\n+|^\s*-{3,}\s*$)/m)
+    .map((b) => b.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  if (byBlank.length > 1) {
+    return byBlank.map((text, idx) => ({ label: `v.${idx + 1}`, text }));
+  }
+
+  const sentences = splitLongSentencesForSingleBlock(normalized);
+  return sentences.map((text, idx) => ({ label: `v.${idx + 1}`, text }));
+}
+
+function splitIntoSpaceBlocks(rawText: string): string[] {
+  const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (!normalized) return [];
+
+  // Split by blank lines (\n\n), manual dividers (---), or 2+ consecutive spaces/tabs
+  const chunks = normalized
+    .split(/(?:\n[ \t]*\n+|\n\s*-{3,}\s*\n|[ \t]{2,})/)
+    .map((block) =>
+      block
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !/^-{3,}$/.test(l))
+        .join('\n')
+        .trim()
+    )
+    .filter(Boolean);
+
+  return chunks;
+}
+
 /**
  * Main adaptation engine: transforms raw text (multi-line, messy copy-paste, or
- * one single unbroken line) into ready-to-project slides of 2, 3, or 4 lines.
+ * one single unbroken line) into ready-to-project slides by line count, verse,
+ * blank-line/double-space separation, or manual breaks.
  */
 export function adaptTextToSlides(
   rawText: string,
   settings: LineAdaptSettings,
   itemPrefix = 'item'
 ): Slide[] {
+  const maxChars = Math.max(20, Math.min(64, settings.maxCharsPerLine || 38));
+
+  if (settings.mode === 'by-verse') {
+    const verseBlocks = splitIntoVerseBlocks(rawText);
+    return verseBlocks.map((block, idx) => {
+      const wrapped = wrapBalancedLines(block.text, maxChars);
+      return {
+        id: `${itemPrefix}-v-${idx + 1}`,
+        label: block.label,
+        lines: wrapped.map((l) => parseChordsFromLine(l)),
+      };
+    });
+  }
+
+  if (settings.mode === 'by-space') {
+    const spaceBlocks = splitIntoSpaceBlocks(rawText);
+    return spaceBlocks.map((block, idx) => {
+      const rawLines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+      const outLines: string[] = [];
+      for (const line of rawLines) {
+        if (stripChords(line).length > maxChars) {
+          outLines.push(...wrapBalancedLines(line, maxChars));
+        } else {
+          outLines.push(line);
+        }
+      }
+      return {
+        id: `${itemPrefix}-sp-${idx + 1}`,
+        label: `B${idx + 1}`,
+        lines: outLines.map((l) => parseChordsFromLine(l)),
+      };
+    });
+  }
+
   const sections = splitIntoSections(rawText, settings.ignoreOriginalBreaks);
   if (sections.length === 0) return [];
 
@@ -365,7 +465,6 @@ export function adaptTextToSlides(
 
   const linesPerSlide =
     settings.mode === '2-lines' ? 2 : settings.mode === '3-lines' ? 3 : 4;
-  const maxChars = Math.max(20, Math.min(64, settings.maxCharsPerLine || 38));
 
   const slides: Slide[] = [];
   let slideCounter = 1;

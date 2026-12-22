@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "Cancion": {
+      "title": "Cancion",
+      "description": "Canción o versículo guardado en la nube por el operador de culto, accesible desde computador o celular.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID del usuario propietario en Firebase Auth.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["song", "verse"],
+          "description": "Tipo de elemento: canción o versículo."
+        },
+        "number": {
+          "type": "string",
+          "description": "Número o índice en el himnario.",
+          "maxLength": 16
+        },
+        "title": {
+          "type": "string",
+          "description": "Título de la canción o cita bíblica.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "reference": {
+          "type": "string",
+          "description": "Referencia o subtítulo mostrado al pie.",
+          "maxLength": 160
+        },
+        "author": {
+          "type": "string",
+          "description": "Autor de la canción o libro bíblico.",
+          "maxLength": 120
+        },
+        "copyright": {
+          "type": "string",
+          "description": "Derechos de autor o versión bíblica.",
+          "maxLength": 200
+        },
+        "musicalKey": {
+          "type": "string",
+          "description": "Tono musical opcional.",
+          "maxLength": 16
+        },
+        "rawText": {
+          "type": "string",
+          "description": "Letra completa o texto del versículo en texto plano (sin imágenes ni binarios).",
+          "maxLength": 25000
+        },
+        "adaptMode": {
+          "type": "string",
+          "enum": ["2-lines", "3-lines", "4-lines", "by-verse", "by-space", "manual"],
+          "description": "Modo de corte de renglones, versículos o espacios."
+        },
+        "maxCharsPerLine": {
+          "type": "number",
+          "description": "Ancho máximo aproximado por renglón (20 a 64)."
+        },
+        "ignoreOriginalBreaks": {
+          "type": "boolean",
+          "description": "Indica si el adaptador debe ignorar saltos de línea originales."
+        },
+        "backgroundId": {
+          "type": "string",
+          "description": "Identificador del fondo predefinido.",
+          "maxLength": 64
+        },
+        "fontFamily": {
+          "type": "string",
+          "enum": ["sans", "serif", "condensed", "montserrat", "playfair", "dm-sans"],
+          "description": "Tipografía de proyección."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor al crear el registro."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp del servidor en la última actualización."
+        }
+      },
+      "required": [
+        "ownerId",
+        "kind",
+        "number",
+        "title",
+        "reference",
+        "author",
+        "copyright",
+        "musicalKey",
+        "rawText",
+        "adaptMode",
+        "maxCharsPerLine",
+        "ignoreOriginalBreaks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EstadoProyector": {
+      "title": "EstadoProyector",
+      "description": "Documento ligero para sincronizar en tiempo real el celular con el computador conectado al video beam (sin archivos pesados).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID del propietario que controla la proyección.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slideLabel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "lines": {
+          "type": "array",
+          "description": "Renglones visibles en la diapositiva actual (máx. 10)."
+        },
+        "itemTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "itemReference": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "itemKind": {
+          "type": "string",
+          "enum": ["song", "verse", "presentation"]
+        },
+        "backgroundId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "fontFamily": {
+          "type": "string",
+          "enum": ["sans", "serif", "condensed", "montserrat", "playfair", "dm-sans"]
+        },
+        "fontSizeScale": {
+          "type": "number"
+        },
+        "textAlign": {
+          "type": "string",
+          "enum": ["center", "left"]
+        },
+        "verticalAlign": {
+          "type": "string",
+          "enum": ["top", "center", "bottom"]
+        },
+        "showChords": {
+          "type": "boolean"
+        },
+        "showReference": {
+          "type": "boolean"
+        },
+        "blackout": {
+          "type": "boolean"
+        },
+        "clearText": {
+          "type": "boolean"
+        },
+        "showLogo": {
+          "type": "boolean"
+        },
+        "logoText": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "slideIndex": {
+          "type": "number"
+        },
+        "totalSlides": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "slideLabel",
+        "lines",
+        "itemTitle",
+        "itemReference",
+        "itemKind",
+        "backgroundId",
+        "fontFamily",
+        "fontSizeScale",
+        "textAlign",
+        "verticalAlign",
+        "showChords",
+        "showReference",
+        "blackout",
+        "clearText",
+        "showLogo",
+        "logoText",
+        "slideIndex",
+        "totalSlides",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/canciones/{cancionId}": {
+      "schema": {
+        "$ref": "#/entities/Cancion"
+      },
+      "description": "Canciones y versículos respaldados en la nube por cada usuario."
+    },
+    "/estado_proyector/{ownerId}": {
+      "schema": {
+        "$ref": "#/entities/EstadoProyector"
+      },
+      "description": "Estado ligero en tiempo real para control remoto móvil-PC del video beam (un documento por usuario autenticado)."
+    }
+  }
+}

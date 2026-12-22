@@ -6,7 +6,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 /**
  * Renders a PDF presentation (e.g. exported from PowerPoint/Canva/Keynote)
- * into crisp session-only slide images without storing them permanently in IndexedDB.
+ * directly into temporary browser memory using URL.createObjectURL (zero Firebase Storage).
  */
 export async function loadPdfPresentation(
   file: File,
@@ -22,7 +22,6 @@ export async function loadPdfPresentation(
     onProgress?.(pageNum, totalPages);
     const page = await pdf.getPage(pageNum);
     const baseViewport = page.getViewport({ scale: 1 });
-    // Target crisp 1080p-ready width (~1600px) while keeping memory light
     const targetScale = Math.min(2.2, Math.max(1.0, 1600 / baseViewport.width));
     const viewport = page.getViewport({ scale: targetScale });
 
@@ -41,12 +40,17 @@ export async function loadPdfPresentation(
       canvas,
     }).promise;
 
-    const imageUrl = canvas.toDataURL('image/jpeg', 0.86);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86)
+    );
+    if (!blob) continue;
+
+    const objectUrl = URL.createObjectURL(blob);
     slides.push({
       id: `pdf-s-${pageNum}-${Date.now()}`,
       index: pageNum - 1,
       label: `Pág. ${pageNum}`,
-      imageUrl,
+      imageUrl: objectUrl,
     });
   }
 
@@ -60,8 +64,8 @@ export async function loadPdfPresentation(
 }
 
 /**
- * Loads multiple sequential images into a temporary session-only presentation deck,
- * sorted naturally by filename (e.g. slide1, slide2, slide10).
+ * Loads multiple sequential images into a temporary session-only presentation deck
+ * using URL.createObjectURL (instant, zero base64 overhead, zero Firebase Storage).
  */
 export async function loadImageSequencePresentation(
   files: FileList | File[]
@@ -72,22 +76,12 @@ export async function loadImageSequencePresentation(
       a.name.localeCompare(b.name, 'es', { numeric: true, sensitivity: 'base' })
     );
 
-  const slides: PresentationSlide[] = [];
-  for (let idx = 0; idx < list.length; idx++) {
-    const file = list[idx];
-    const imageUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
-    slides.push({
-      id: `img-s-${idx + 1}-${Date.now()}`,
-      index: idx,
-      label: `Img. ${idx + 1}`,
-      imageUrl,
-    });
-  }
+  const slides: PresentationSlide[] = list.map((file, idx) => ({
+    id: `img-s-${idx + 1}-${Date.now()}`,
+    index: idx,
+    label: `Img. ${idx + 1}`,
+    imageUrl: URL.createObjectURL(file),
+  }));
 
   const baseName =
     list.length === 1
@@ -101,4 +95,15 @@ export async function loadImageSequencePresentation(
     slides,
     createdAt: Date.now(),
   };
+}
+
+/**
+ * Revokes temporary Object URLs when a presentation deck is removed or closed.
+ */
+export function revokeDeckUrls(deck: PresentationDeck): void {
+  for (const slide of deck.slides) {
+    if (slide.imageUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(slide.imageUrl);
+    }
+  }
 }

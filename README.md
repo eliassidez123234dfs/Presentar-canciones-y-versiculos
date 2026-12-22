@@ -1,37 +1,61 @@
-# LumenCulto — Proyector para Video Beam
+# LumenCulto — Proyector para Video Beam (PC + Celular + Firebase)
 
-Aplicación web de proyección para iglesias y reuniones cristianas diseñada para controlar letras de canciones, versículos bíblicos y presentaciones PDF o imágenes desde una pantalla de operador y enviarlas en tiempo real a un **Video Beam** (pantalla extendida).
-
----
-
-## Características principales
-
-- **Modo Doble Pantalla (Video Beam):** Salida de proyección limpia (`?projector=true`), sin menús ni barras de herramientas, sincronizada en tiempo real con la ventana de control mediante `BroadcastChannel` (con respaldo automático vía `localStorage`).
-- **Adaptador automático y manual de letras:** Convierte canciones o versículos pegados en un solo bloque (incluso en un solo renglón) en diapositivas equilibradas de **2, 3 o 4 renglones**, respetando signos de puntuación y conectores del español. También permite separar o unir diapositivas manualmente con un clic o presionando `Ctrl + Enter`.
-- **Acordes opcionales sobre la letra (`#b`):** Soporta notación en línea como `[G]Sublime gracia [C]del Señor` y permite mostrar u ocultar los acordes sobre las palabras en el video beam.
-- **Presentaciones temporales (PDF / PowerPoint e imágenes):** Carga archivos `.pdf` (exportados desde PowerPoint, Keynote o Canva) o secuencias de imágenes para proyectarlas en vivo sin guardarlas permanentemente en la base de datos.
-- **Buscador bíblico offline e importación (`.json` / `.xml`):** Importa versiones completas de la Biblia (por ejemplo, Reina-Valera 1960) y guárdalas en **IndexedDB** para buscar por libro, capítulo, versículo o palabra clave sin conexión a internet.
-- **Persistencia local y respaldo:** Canciones, agenda, estilos y Biblias importadas se almacenan automáticamente en **IndexedDB**, con exportación/restauración completa en formato `.json` e importación de canciones `.txt`.
-- **Controles rápidos en vivo:** Pantalla negra (`B`), solo fondo / ocultar texto (`C`), congelar proyección (`F`) y portada/bienvenida personalizable.
+Aplicación web *mobile-first* de proyección para iglesias y reuniones cristianas. Permite presentar canciones, versículos bíblicos y presentaciones PDF/imágenes en un **Video Beam** desde el computador o de forma remota desde el celular, optimizando costos de Firebase al mantener Biblias y presentaciones PDF fuera de Storage.
 
 ---
 
-## Tecnologías usadas
+## Arquitectura híbrida (Costo mínimo en Firebase)
 
-- **Frontend:** React 19 + TypeScript + Vite
-- **Estilos:** Tailwind CSS v4
-- **Iconos:** Lucide React
-- **Motor PDF local (offline):** `pdfjs-dist` (worker empaquetado localmente con Vite)
-- **Almacenamiento persistente:** IndexedDB nativo (+ respaldo/migración con `localStorage`)
-- **Sincronización entre ventanas:** `BroadcastChannel` API + evento `storage` de respaldo
+```text
+  [ Celular / PC Control ]                         [ PC conectado al Video Beam ]
+        │                                                       │
+        ├── Mismo PC ──── BroadcastChannel (+ localStorage) ───┼──▶ /proyector
+        │                 (instantáneo, soporta PDF blob:)      │
+        │                                                       │
+        └── Remoto (opc.) ── Firestore: estado_proyector/{uid} ─┴──▶ /proyector?remote=true
+                             (documento ligero < 2 KB)
+```
+
+- **Firebase Firestore (`canciones/{cancionId}`):** Guarda únicamente texto plano de canciones y versículos respaldados por usuario (`ownerId`), sincronizados entre celular y PC. Nunca guarda imágenes base64 ni archivos PDF.
+- **Firebase Firestore (`estado_proyector/{uid}`):** Documento ligero opcional para control remoto en tiempo real desde el celular. En un despliegue de una sola iglesia también puede adaptarse a `estado_proyector/actual`; usar `{uid}` evita que otra cuenta controle tu proyector en proyectos compartidos.
+- **IndexedDB (`lumenculto_db`):** Caché local persistente para versiones completas de la Biblia importadas (`.json` / `.xml`, ej. RVR1960), agenda y copia rápida offline de canciones.
+- **Memoria temporal del navegador (`URL.createObjectURL`):** Las presentaciones PDF (exportadas desde PowerPoint/Canva/Keynote) y secuencias de imágenes se cargan solo en la sesión actual y se liberan con `URL.revokeObjectURL()` al cerrarlas. **Cero uso de Firebase Storage.**
 
 ---
 
-## Requisitos
+## Reglas de seguridad de Firestore
 
-- Node.js **18+** (recomendado 20 LTS)
-- npm **9+**
-- Navegador moderno basado en Chromium (Chrome, Edge, Brave), Firefox o Safari con soporte para `BroadcastChannel`, `IndexedDB` y `Fullscreen API`.
+Las reglas de producción están en [`firestore.rules`](./firestore.rules) (junto al esquema en [`firebase-blueprint.json`](./firebase-blueprint.json) y pruebas adversariales en [`security_spec.md`](./security_spec.md)):
+
+- **Default deny:** Todo acceso no permitido explícitamente queda bloqueado.
+- **Autenticación verificada:** Todas las lecturas/escrituras exigen `request.auth != null && request.auth.token.email_verified == true`.
+- **Aislamiento por propietario:** `ownerId == request.auth.uid` en `get`, `list`, `create`, `update` y `delete` para `canciones`, y `ownerId == request.auth.uid` en la ruta de `estado_proyector/{ownerId}`.
+- **Validación estricta de esquema:** `hasAll` / `hasOnly` bloquea campos extra, valida límites de tamaño (`rawText <= 25000`, `lines.size() <= 10`) y obliga `createdAt`/`updatedAt == request.time`.
+
+---
+
+## Configuración de Firebase y variables de entorno
+
+El proyecto incluye `firebase-applet-config.json` para inicialización automática en AI Studio. Si deseas desplegarlo en tu propio proyecto de Firebase desde Git, crea un archivo `.env.local` tomando como base:
+
+```env
+VITE_FIREBASE_API_KEY="TU_API_KEY"
+VITE_FIREBASE_AUTH_DOMAIN="TU_PROYECTO.firebaseapp.com"
+VITE_FIREBASE_PROJECT_ID="TU_PROJECT_ID"
+VITE_FIREBASE_STORAGE_BUCKET="TU_PROYECTO.firebasestorage.app"
+VITE_FIREBASE_MESSAGING_SENDER_ID="TU_SENDER_ID"
+VITE_FIREBASE_APP_ID="TU_APP_ID"
+VITE_FIREBASE_DATABASE_ID="(default)"
+```
+
+En la consola de Firebase:
+1. Habilita **Authentication → Google**.
+2. Crea la base de datos **Cloud Firestore**.
+3. Publica las reglas de `firestore.rules`:
+
+```bash
+npx firebase deploy --only firestore:rules
+```
 
 ---
 
@@ -45,114 +69,94 @@ cd lumenculto
 # 2. Instalar dependencias
 npm install
 
-# 3. Iniciar el entorno de desarrollo
+# 3. Ejecutar en desarrollo
 npm run dev
-```
 
-Abre en tu navegador la URL local indicada por Vite (por defecto `http://localhost:3000` o `http://localhost:5173`).
-
-### Compilación para producción
-
-```bash
+# 4. Compilar para producción
 npm run build
-npm run preview
 ```
 
 ---
 
 ## Guía rápida de uso
 
-### 1. Conectar al Video Beam (Doble pantalla)
-1. Conecta el proyector a tu computador en modo **Pantalla extendida**.
-2. En la barra superior de LumenCulto, haz clic en **Conectar Video Beam**.
-3. Abre la opción **Abrir salida para Video Beam** (o copia el enlace terminado en `?projector=true`) en una nueva pestaña/ventana.
-4. Arrastra esa ventana limpia hacia el monitor del Video Beam y haz **doble clic** (o pulsa el botón en la esquina) para activar **pantalla completa**.
-5. Cada diapositiva que selecciones en la ventana de control aparecerá instantáneamente en el proyector.
+### 1. Doble pantalla en el mismo computador (`/proyector`)
+1. Conecta el Video Beam en modo **Pantalla extendida**.
+2. Haz clic en **Video Beam** → **Abrir /proyector**.
+3. Arrastra la ventana limpia `/proyector` al proyector y haz **doble clic** para pantalla completa.
 
-### 2. Adaptar canciones pegadas en un solo renglón
-- Haz clic en **Pegar texto** en la barra superior o en el editor.
-- Pega la letra aunque esté toda junta en una sola línea.
-- Elige **2 renglones** o **3 renglones** y ajusta el **ancho máximo de línea** si lo deseas.
-- Para ajustar manualmente:
-  - Usa **`Ctrl + Enter`** o escribe `---` para forzar un salto de diapositiva.
-  - Cambia a la vista **Separar visualmente** y haz clic en **Separar aquí** entre cualquier par de líneas, o **Unir con siguiente**.
+### 2. Control remoto desde el celular
+1. En el PC y en el celular, inicia sesión con la **misma cuenta de Google** desde el botón **Video Beam**.
+2. En el PC conectado al proyector abre **`/proyector?remote=true`** (o pulsa **Control desde celular** en la esquina).
+3. En el celular activa **Enviar cambios a Firestore (Control remoto)** y utiliza los botones táctiles inferiores (**Anterior**, **Siguiente**, **Fondo**, **Negro**).
 
-### 3. Importar Biblias (`.json` o `.xml`) para uso offline
-1. Entra a la pestaña **Biblias** en la barra superior.
-2. Haz clic en **Importar Biblia (.json / .xml)**.
-3. Selecciona tu archivo (ej. Reina-Valera 1960 en JSON o XML).
-4. La Biblia quedará guardada en **IndexedDB** de forma permanente en tu navegador.
-5. Usa los selectores de **Libro / Capítulo** o el buscador de texto para encontrar cualquier versículo y proyectarlo con un clic en 2 o 3 renglones.
+### 3. Corte automático y manual de letras
+- Pulsa **Pegar texto** y pega una canción incluso si está todo en un solo renglón.
+- Elige **2 renglones** o **3 renglones** para dividir automáticamente respetando puntuación y conectores del español.
+- Para ajustar manualmente: usa `Ctrl + Enter` (o `---`) en el editor, o activa **Separar visualmente** para pulsar **Separar aquí** / **Unir con siguiente**.
+
+### 4. Importar Biblias (`.json` / `.xml`) en IndexedDB
+1. Ve a **Biblias** → **Importar Biblia (.json / .xml)**.
+2. Selecciona tu archivo (ej. Reina-Valera 1960).
+3. Queda almacenado en **IndexedDB** para búsquedas instantáneas por libro, capítulo, versículo o palabra sin internet.
 
 **Formatos compatibles:**
-- **JSON:**
-  - Arreglo de libros: `[{ "name": "Génesis", "chapters": [["En el principio..."]] }]`
-  - Objeto con `books`: `{ "name": "RVR1960", "books": [...] }`
-  - Arreglo plano `verses`: `{ "name": "RVR1960", "verses": [{ "book": "Juan", "chapter": 3, "verse": 16, "text": "..." }] }`
-  - Mapa anidado: `{ "Génesis": { "1": { "1": "En el principio..." } } }`
-- **XML:**
-  - Zefania XML (`<XMLBIBLE><BIBLEBOOK bname="..."><CHAPTER cnumber="..."><VERS vnumber="...">`)
-  - Genérico (`<bible><book name="..."><chapter num="..."><verse num="...">`)
-  - Compacto (`<b n="..."><c n="..."><v n="...">`)
+- **JSON:** `[{ name, chapters: [[verso1, ...]] }]`, `{ name, books: [...] }`, `{ name, verses: [{ book, chapter, verse, text }] }` o `{ "Génesis": { "1": { "1": "..." } } }`.
+- **XML:** Zefania XML (`<BIBLEBOOK><CHAPTER><VERS>`), genérico (`<book><chapter><verse>`) o compacto (`<b><c><v>`).
 
-### 4. Proyectar presentaciones PowerPoint (PDF) o imágenes
-1. Exporta tu presentación de PowerPoint, Keynote o Canva a formato **PDF** (o exporta sus diapositivas como imágenes).
-2. Ve a la pestaña **Presentaciones** en la barra superior.
-3. Haz clic en **Cargar PDF (PowerPoint)** o **Imágenes**.
-4. Cada página se renderiza localmente en memoria y **no se guarda permanentemente** en IndexedDB (se limpia al recargar o cerrar la sesión).
-5. Haz clic en cualquier miniatura o usa las flechas del teclado para avanzar y retroceder en el Video Beam.
+### 5. Presentaciones PDF (PowerPoint) e imágenes temporales
+1. Exporta tu PowerPoint, Keynote o Canva a **PDF**.
+2. En **Presentaciones**, haz clic en **Cargar PDF (PowerPoint)** o **Imágenes**.
+3. Cada diapositiva se carga con `URL.createObjectURL` en memoria temporal y **no se sube a Firebase Storage**.
 
 ---
 
-## Atajos de teclado en vivo
+## Atajos de teclado (PC)
 
 | Atajo | Acción |
 | :--- | :--- |
 | `→` / `↓` / `Espacio` | Siguiente diapositiva |
 | `←` / `↑` | Diapositiva anterior |
-| `Ctrl + Enter` (en el editor) | Insertar salto manual de diapositiva (`---`) |
-| `B` | Activar / quitar pantalla negra |
-| `C` | Ocultar / mostrar solo el texto (dejar solo fondo) |
-| `F` | Congelar / reanudar la imagen enviada al Video Beam |
-| `Esc` | Cerrar ventanas modales o salir de pantalla completa |
+| `Ctrl + Enter` | Insertar salto manual (`---`) en el editor |
+| `B` | Pantalla negra |
+| `C` | Ocultar solo el texto (solo fondo) |
+| `F` | Congelar / reanudar Video Beam |
+| `Esc` | Cerrar modales o salir de pantalla completa |
 
 ---
 
 ## Estructura de archivos
 
 ```text
-├── index.html                  # Entrada HTML y carga de tipografías
-├── metadata.json               # Metadatos de la aplicación
-├── package.json                # Dependencias y scripts
+├── firebase-blueprint.json     # Esquema IR de colecciones Firestore
+├── firestore.rules             # Reglas de seguridad endurecidas
+├── security_spec.md            # Invariantes y casos de prueba adversariales
+├── index.html                  # Entrada HTML y tipografías
 ├── src/
-│   ├── main.tsx                # Punto de montaje de React
-│   ├── index.css               # Configuración de Tailwind CSS v4 y variables de fuentes
-│   ├── App.tsx                 # Orquestador principal (rutas Studio / ?projector=true, estado, atajos)
-│   ├── types/
-│   │   └── worship.ts          # Tipos TypeScript (canciones, biblias, decks, payloads)
-│   ├── data/
-│   │   └── seedLibrary.ts      # Canciones clásicas, versículos de ejemplo y fondos base
+│   ├── lib/
+│   │   └── firebase.ts         # Init Firebase SDK, Auth Google, testConnection y errores
 │   ├── utils/
-│   │   ├── textAdapter.ts      # Motor de corte inteligente (1 línea -> 2/3/4 renglones) y acordes
-│   │   ├── broadcastSync.ts    # Sincronización en tiempo real entre control y Video Beam
-│   │   ├── indexedDb.ts        # Persistencia local en IndexedDB con migración de localStorage
-│   │   ├── bibleParser.ts      # Parser flexible de Biblias en formato JSON y XML
-│   │   └── pdfLoader.ts        # Renderizado offline de PDFs e imágenes de sesión con pdfjs-dist
+│   │   ├── firestoreSync.ts    # CRUD `canciones` + sync remoto `estado_proyector/{uid}`
+│   │   ├── broadcastSync.ts    # Sincronización local instantánea (`BroadcastChannel`)
+│   │   ├── indexedDb.ts        # Almacenamiento offline para Biblias y respaldo local
+│   │   ├── bibleParser.ts      # Importador flexible JSON/XML de Biblias
+│   │   ├── pdfLoader.ts        # Carga temporal PDF/imágenes con `URL.createObjectURL`
+│   │   └── textAdapter.ts      # Adaptador automático 1 línea -> 2/3/4 renglones y acordes
 │   ├── components/
-│   │   ├── LibraryPanel.tsx    # Agenda del culto y biblioteca buscable (canciones / versículos)
-│   │   ├── EditorPanel.tsx     # Editor de letras, adaptador, separador visual y fondos/estilos
+│   │   ├── LibraryPanel.tsx    # Agenda del culto y biblioteca buscable
+│   │   ├── EditorPanel.tsx     # Editor de letras, corte visual, acordes y estilos
 │   │   ├── BiblePanel.tsx      # Buscador bíblico offline e importador JSON/XML
-│   │   ├── PresentationPanel.tsx # Cargador y visor temporal de PDF e imágenes
-│   │   ├── SlideListPanel.tsx  # Lista de diapositivas, vista previa 16:9 y controles en vivo
-│   │   ├── SlideCanvas.tsx     # Renderizador unificado 16:9 (letras, acordes, biblias y PDFs)
-│   │   ├── ProjectorWindow.tsx # Vista limpia de segunda pantalla (?projector=true)
-│   │   ├── VideoBeamModal.tsx  # Conexión al Video Beam, enlace de 2ª pantalla y portada
+│   │   ├── PresentationPanel.tsx # Presentaciones temporales PDF/imágenes
+│   │   ├── SlideListPanel.tsx  # Diapositivas, vista previa 16:9 y controles
+│   │   ├── SlideCanvas.tsx     # Renderizador unificado 16:9
+│   │   ├── ProjectorWindow.tsx # Ruta limpia `/proyector` (local y remoto)
+│   │   ├── VideoBeamModal.tsx  # Conexión /proyector, Auth Google y control remoto
 │   │   └── PasteModal.tsx      # Asistente rápido para pegar texto corrido
-│   └── assets/images/          # Fondos visuales de alta resolución incluidos
+│   └── App.tsx                 # Orquestador PC + barra táctil móvil-first
 ```
 
 ---
 
 ## Licencia
 
-Distribuido bajo la licencia Apache-2.0.
+Apache-2.0

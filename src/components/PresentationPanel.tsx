@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   FileText,
+  Film,
   Images,
   Trash2,
   Upload,
@@ -20,6 +21,7 @@ interface PresentationPanelProps {
   onSelectDeck: (deckId: string) => void;
   onRemoveDeck: (deckId: string) => void;
   onProjectDeckSlide: (deck: PresentationDeck, slideIndex: number) => void;
+  onAddVideoFile: (file: File) => void;
   onNotify: (message: string) => void;
 }
 
@@ -32,10 +34,12 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
   onSelectDeck,
   onRemoveDeck,
   onProjectDeckSlide,
+  onAddVideoFile,
   onNotify,
 }) => {
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const imagesInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const [loadingStatus, setLoadingStatus] = useState<string | null>(null);
 
   const activeDeck = decks.find((d) => d.id === activeDeckId) ?? decks[0] ?? null;
@@ -97,6 +101,17 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
         onChange={handleImagesUpload}
         className="hidden"
       />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onAddVideoFile(file);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
 
       {/* Header */}
       <div className="px-5 pt-4 pb-3 border-b border-[#1F2633] space-y-3">
@@ -128,6 +143,15 @@ export const PresentationPanel: React.FC<PresentationPanelProps> = ({
             >
               <Images className="w-3.5 h-3.5" />
               Imágenes
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(loadingStatus)}
+              onClick={() => videoInputRef.current?.click()}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-[#18202D] border border-[#293347] text-[#E8B85B] hover:bg-[#222C3E] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Film className="w-3.5 h-3.5" />
+              Video
             </button>
           </div>
         </div>
